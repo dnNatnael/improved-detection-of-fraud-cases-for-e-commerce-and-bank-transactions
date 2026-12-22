@@ -408,12 +408,6 @@ def render_about_tab():
         - **Batch CSV Scoring**: Upload a CSV file, optionally run feature engineering, adjust the decision threshold, and download `fraud_predictions.csv`.
         - **Charts & Visuals**: Browse EDA and evaluation plots from `temp_charts/`.
         - **Sidebar Model Source**: Uses `.pkl`/`.joblib` models from `models/`, an uploaded `.pkl` file, or the built-in **synthetic demo model** when no trained `.pkl` is present.
-
-        ---
-
-        ### 📬 Contact
-        Have questions, inquiries, or feedback?
-        📧 Email: [natnael.yilma27@gmail.com](mailto:natnael.yilma27@gmail.com?subject=Question%20about%20Fraud%20Detection) ([Gmail](https://mail.google.com/mail/?view=cm&fs=1&to=natnael.yilma27@gmail.com&su=Question%20about%20Fraud%20Detection)) • 📞 Phone: +251 929 709 562
         """
     )
 
