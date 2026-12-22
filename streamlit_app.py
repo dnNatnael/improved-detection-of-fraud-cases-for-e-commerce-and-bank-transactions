@@ -10,6 +10,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
 import streamlit as st
 
 from src.feature_engineering import engineer_features
@@ -29,6 +30,74 @@ st.set_page_config(
 def load_model(model_path: str):
     """Load a serialized scikit-learn / XGBoost model from disk."""
     return joblib.load(model_path)
+
+
+@st.cache_resource
+def build_demo_model(domain: str) -> RandomForestClassifier:
+    """
+    Build and cache a lightweight synthetic demo model when no .pkl exists in models/.
+    Ensures the hosted app works out of the box for testing the UI and pipeline.
+    """
+    rng = np.random.default_rng(42)
+    n_samples = 600
+
+    if domain == "fraud_data":
+        # Match numeric + engineered columns from engineer_features(..., "fraud_data")
+        base_time = datetime(2025, 1, 1, 12, 0, 0)
+        is_fraud = rng.binomial(1, 0.15, size=n_samples)
+        purchase_value = np.where(
+            is_fraud == 1,
+            rng.uniform(80, 300, size=n_samples),
+            rng.uniform(10, 120, size=n_samples),
+        )
+        # Fraudulent cases skew toward quick purchases after signup
+        hours_since_signup = np.where(
+            is_fraud == 1,
+            rng.uniform(0.01, 0.5, size=n_samples),
+            rng.uniform(2.0, 500.0, size=n_samples),
+        )
+        signup_times = [base_time for _ in range(n_samples)]
+        purchase_times = [
+            base_time + timedelta(hours=float(h)) for h in hours_since_signup
+        ]
+        demo_df = pd.DataFrame(
+            {
+                "user_id": rng.integers(1, 5000, size=n_samples),
+                "signup_time": signup_times,
+                "purchase_time": purchase_times,
+                "purchase_value": purchase_value,
+                "age": rng.integers(18, 70, size=n_samples),
+                "ip_address": rng.uniform(1e7, 4e9, size=n_samples),
+            }
+        )
+        featured = engineer_features(demo_df, dataset_type="fraud_data")
+        X = featured.select_dtypes(include=[np.number])
+    else:
+        # Match numeric + engineered columns from engineer_features(..., "creditcard")
+        is_fraud = rng.binomial(1, 0.10, size=n_samples)
+        data = {
+            "Time": rng.uniform(0, 172800, size=n_samples),
+            "Amount": np.where(
+                is_fraud == 1,
+                rng.uniform(100, 1500, size=n_samples),
+                rng.uniform(1, 200, size=n_samples),
+            ),
+        }
+        for i in range(1, 29):
+            shift = -1.5 if (is_fraud.any() and i in (4, 11, 14, 17)) else 0.0
+            data[f"V{i}"] = rng.normal(0, 1, size=n_samples) + (is_fraud * shift)
+        demo_df = pd.DataFrame(data)
+        featured = engineer_features(demo_df, dataset_type="creditcard")
+        X = featured.select_dtypes(include=[np.number])
+
+    clf = RandomForestClassifier(
+        n_estimators=50,
+        max_depth=6,
+        class_weight="balanced",
+        random_state=42,
+    )
+    clf.fit(X, is_fraud)
+    return clf
 
 
 def list_saved_models() -> list[Path]:
@@ -74,22 +143,45 @@ def predict_transactions(model, df: pd.DataFrame, threshold: float) -> pd.DataFr
     return results
 
 
-def render_sidebar() -> tuple[Path | None, float]:
-    """Render sidebar controls for model selection and threshold tuning."""
+def render_sidebar() -> tuple[object, str, float]:
+    """Render sidebar controls for model selection, upload, and threshold tuning."""
     st.sidebar.title("🛡️ Fraud Detection")
     st.sidebar.markdown("Configure model and scoring threshold.")
 
     model_files = list_saved_models()
-    selected_model_path = None
+    uploaded_model = st.sidebar.file_uploader(
+        "Upload Trained Model (.pkl / .joblib)",
+        type=["pkl", "joblib"],
+        help="Optional: upload a model saved by scripts/train_fraud_models.py",
+    )
 
-    if model_files:
+    model = None
+    model_source = ""
+
+    if uploaded_model is not None:
+        model = joblib.load(uploaded_model)
+        model_source = f"Uploaded: {uploaded_model.name}"
+        st.sidebar.success(f"Using uploaded model: `{uploaded_model.name}`")
+    elif model_files:
         model_names = [m.name for m in model_files]
-        selected_name = st.sidebar.selectbox("Trained Model", model_names)
-        selected_model_path = MODELS_DIR / selected_name
+        selected_name = st.sidebar.selectbox("Trained Model (`models/`)", model_names)
+        model = load_model(str(MODELS_DIR / selected_name))
+        model_source = f"Saved: {selected_name}"
+        st.sidebar.success(f"Loaded `models/{selected_name}`")
     else:
-        st.sidebar.warning(
-            "No trained models found in `models/`. "
-            "Run `python scripts/train_fraud_models.py` first."
+        demo_choice = st.sidebar.selectbox(
+            "Model Source (Demo Mode)",
+            [
+                "Demo: E-commerce Fraud (Synthetic)",
+                "Demo: Credit Card Fraud (Synthetic)",
+            ],
+        )
+        domain = "fraud_data" if "E-commerce" in demo_choice else "creditcard"
+        model = build_demo_model(domain)
+        model_source = demo_choice
+        st.sidebar.info(
+            "Running with a **synthetic demo model** because `models/` has no `.pkl` files yet. "
+            "Upload a `.pkl` above or run `python scripts/train_fraud_models.py` locally and commit it to `models/`."
         )
 
     threshold = st.sidebar.slider(
@@ -105,12 +197,13 @@ def render_sidebar() -> tuple[Path | None, float]:
     st.sidebar.caption(
         "Built on `src/feature_engineering.py` and models saved by `scripts/train_fraud_models.py`."
     )
-    return selected_model_path, threshold
+    return model, model_source, threshold
 
 
-def render_single_transaction_tab(model, threshold: float):
+def render_single_transaction_tab(model, model_source: str, threshold: float):
     """Render single-transaction scoring forms for E-commerce and Credit Card."""
     st.subheader("Score a Single Transaction")
+    st.caption(f"Active model: **{model_source}**")
 
     domain = st.radio(
         "Transaction Domain",
@@ -137,10 +230,6 @@ def render_single_transaction_tab(model, threshold: float):
             purchase_dt = st.datetime_input("Purchase Time", value=datetime.now())
 
         if st.button("Predict E-commerce Fraud", type="primary"):
-            if model is None:
-                st.error("Load or train a model first (`python scripts/train_fraud_models.py`).")
-                return
-
             raw_df = pd.DataFrame(
                 [
                     {
@@ -183,10 +272,6 @@ def render_single_transaction_tab(model, threshold: float):
             )
 
         if st.button("Predict Credit Card Fraud", type="primary"):
-            if model is None:
-                st.error("Load or train a model first (`python scripts/train_fraud_models.py`).")
-                return
-
             if v_values_text.strip():
                 try:
                     v_vals = [float(x.strip()) for x in v_values_text.split(",")]
@@ -218,9 +303,10 @@ def render_single_transaction_tab(model, threshold: float):
                 st.dataframe(featured_df)
 
 
-def render_batch_tab(model, threshold: float):
+def render_batch_tab(model, model_source: str, threshold: float):
     """Render batch CSV upload and scoring."""
     st.subheader("Batch Transaction Scoring (CSV)")
+    st.caption(f"Active model: **{model_source}**")
     uploaded_file = st.file_uploader("Upload a transactions CSV", type=["csv"])
 
     dataset_type = st.selectbox(
@@ -235,10 +321,6 @@ def render_batch_tab(model, threshold: float):
     df = pd.read_csv(uploaded_file)
     st.write(f"Loaded **{len(df):,}** rows × **{df.shape[1]}** columns.")
     st.dataframe(df.head(5))
-
-    if model is None:
-        st.warning("Train a model first (`python scripts/train_fraud_models.py`) to run predictions.")
-        return
 
     if st.button("Run Batch Predictions", type="primary"):
         work_df = df.copy()
@@ -286,8 +368,7 @@ def render_charts_tab():
 
 
 def main():
-    selected_model_path, threshold = render_sidebar()
-    model = load_model(str(selected_model_path)) if selected_model_path else None
+    model, model_source, threshold = render_sidebar()
 
     st.title("🛡️ Fraud Detection for E-commerce & Bank Transactions")
     st.markdown(
@@ -299,9 +380,9 @@ def main():
         ["🔍 Single Transaction", "📂 Batch CSV Scoring", "📊 Charts & Visuals"]
     )
     with tab1:
-        render_single_transaction_tab(model, threshold)
+        render_single_transaction_tab(model, model_source, threshold)
     with tab2:
-        render_batch_tab(model, threshold)
+        render_batch_tab(model, model_source, threshold)
     with tab3:
         render_charts_tab()
 
