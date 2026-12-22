@@ -372,7 +372,7 @@ def render_about_tab():
     st.subheader("About This Project")
     st.markdown(
         """
-        ### 🎯 Business Objective
+        ###  Business Objective
         Built for **Adey Innovations Inc.**, this system detects fraudulent transactions across two domains
         while minimizing false positives (customer friction) and handling severe class imbalance:
 
@@ -383,7 +383,7 @@ def render_about_tab():
 
         ---
 
-        ### ⚙️ How the Pipeline Works
+        ###  How the Pipeline Works
         1. **Data Loading & Cleaning (`src/data_loading.py`, `src/data_cleaning.py`)**:
            Standardizes timestamps and numeric types, removes duplicates, and filters invalid ages or negative amounts.
         2. **Feature Engineering (`src/feature_engineering.py`)**:
@@ -403,10 +403,10 @@ def render_about_tab():
 
         ---
 
-        ### 🖥️ Using This Dashboard
-        - **🔍 Single Transaction**: Score an individual e-commerce or credit card transaction and inspect engineered features.
-        - **📂 Batch CSV Scoring**: Upload a CSV file, optionally run feature engineering, adjust the decision threshold, and download `fraud_predictions.csv`.
-        - **📊 Charts & Visuals**: Browse EDA and evaluation plots from `temp_charts/`.
+        ###  Using This Dashboard
+        - **Single Transaction**: Score an individual e-commerce or credit card transaction and inspect engineered features.
+        - **Batch CSV Scoring**: Upload a CSV file, optionally run feature engineering, adjust the decision threshold, and download `fraud_predictions.csv`.
+        - **Charts & Visuals**: Browse EDA and evaluation plots from `temp_charts/`.
         - **Sidebar Model Source**: Uses `.pkl`/`.joblib` models from `models/`, an uploaded `.pkl` file, or the built-in **synthetic demo model** when no trained `.pkl` is present.
         """
     )
