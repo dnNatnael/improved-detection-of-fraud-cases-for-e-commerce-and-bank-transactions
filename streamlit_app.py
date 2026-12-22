@@ -367,6 +367,51 @@ def render_charts_tab():
             st.image(str(img_path), caption=img_path.name, use_container_width=True)
 
 
+def render_about_tab():
+    """Render an About section describing the project, pipeline, and datasets."""
+    st.subheader("About This Project")
+    st.markdown(
+        """
+        ### 🎯 Business Objective
+        Built for **Adey Innovations Inc.**, this system detects fraudulent transactions across two domains
+        while minimizing false positives (customer friction) and handling severe class imbalance:
+
+        1. **E-commerce Transactions (`Fraud_Data.csv`)**: Identifies suspicious online purchases using
+           user behavior, device/browser/traffic source metadata, purchase timing, and IP-to-country geolocation.
+        2. **Bank Credit Card Transactions (`creditcard.csv`)**: Detects fraudulent card payments using
+           28 anonymized PCA features (`V1`–`V28`), transaction `Amount`, and elapsed `Time`.
+
+        ---
+
+        ### ⚙️ How the Pipeline Works
+        1. **Data Loading & Cleaning (`src/data_loading.py`, `src/data_cleaning.py`)**:
+           Standardizes timestamps and numeric types, removes duplicates, and filters invalid ages or negative amounts.
+        2. **Feature Engineering (`src/feature_engineering.py`)**:
+           - *E-commerce*: Maps IP addresses to countries (`IpAddress_to_Country.csv`) and engineers
+             `hour_of_day`, `day_of_week`, `is_weekend`, `is_night`, `time_since_signup`,
+             `quick_purchase` (< 5 min), `transaction_count`, and `rapid_transactions` (< 1 hr).
+           - *Credit Card*: Computes row-wise `V1`–`V28` statistics (`features_mean`, `features_std`,
+             `features_min`, `features_max`), `log_amount`, and cyclical time encodings (`hour_sin`, `hour_cos`).
+        3. **Preprocessing & Imbalance Handling (`src/preprocessing.py`)**:
+           Stratified 80/20 train-test split, `StandardScaler`/`MinMaxScaler` fit on training data only,
+           one-hot encoding, and **SMOTE** oversampling on the training set.
+        4. **Model Training & Evaluation (`scripts/train_fraud_models.py`)**:
+           Trains **Logistic Regression** (baseline) and **XGBoost** (ensemble) with 5-fold stratified
+           cross-validation, evaluating ROC-AUC, PR-AUC, F1, precision, and recall.
+        5. **Explainability (`scripts/shap_model_explainability.py`)**:
+           Uses **SHAP** to explain global feature importance and individual fraud predictions.
+
+        ---
+
+        ### 🖥️ Using This Dashboard
+        - **🔍 Single Transaction**: Score an individual e-commerce or credit card transaction and inspect engineered features.
+        - **📂 Batch CSV Scoring**: Upload a CSV file, optionally run feature engineering, adjust the decision threshold, and download `fraud_predictions.csv`.
+        - **📊 Charts & Visuals**: Browse EDA and evaluation plots from `temp_charts/`.
+        - **Sidebar Model Source**: Uses `.pkl`/`.joblib` models from `models/`, an uploaded `.pkl` file, or the built-in **synthetic demo model** when no trained `.pkl` is present.
+        """
+    )
+
+
 def main():
     model, model_source, threshold = render_sidebar()
 
@@ -376,8 +421,8 @@ def main():
         "and inspecting EDA/model visualizations."
     )
 
-    tab1, tab2, tab3 = st.tabs(
-        ["🔍 Single Transaction", "📂 Batch CSV Scoring", "📊 Charts & Visuals"]
+    tab1, tab2, tab3, tab4 = st.tabs(
+        ["🔍 Single Transaction", "📂 Batch CSV Scoring", "📊 Charts & Visuals", "ℹ️ About"]
     )
     with tab1:
         render_single_transaction_tab(model, model_source, threshold)
@@ -385,6 +430,8 @@ def main():
         render_batch_tab(model, model_source, threshold)
     with tab3:
         render_charts_tab()
+    with tab4:
+        render_about_tab()
 
 
 if __name__ == "__main__":
